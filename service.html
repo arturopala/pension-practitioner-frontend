@@ -1,0 +1,221 @@
+<article>
+  <h1 id="frontend">Frontend: pension-practitioner-frontend</h1>
+  <h2 id="frontend-purpose">Purpose</h2>
+  <p>This is the citizen-facing web front end for <strong>Pension Scheme Practitioners (PSPs)</strong>. A PSP is a person or organisation that a pension scheme administrator authorises to manage a registered pension scheme on their behalf. The service lets a Government Gateway <strong>organisation</strong> account:</p>
+  <ul>
+    <li>register as a PSP, as a UK company, a UK partnership or a UK-resident individual;</li>
+    <li>view and amend its registered contact details after registration;</li>
+    <li>stop being a PSP (deregister).</li>
+  </ul>
+  <p>It is a server-rendered GOV.UK-style UI. Every page is HTML and every question is a form post. It holds no data of its own. Journey answers are kept in a remote cache owned by the pension-practitioner back end, and all registration, subscription and deregistration work is delegated to that back end, which in turn talks to HMRC's head-of-duty systems. The service is reached from, and returns users to, the Manage Pension Schemes dashboard.</p>
+  <h2 id="frontend-main-capabilities">Main Capabilities</h2>
+  <details id="frontend-1-entry-eligibility-and-routing" open="open">
+    <summary>1. Entry, eligibility and routing</summary>
+    <ul>
+      <li>The entry point sends the user to a "who are you registering" choice: a company or partnership, or yourself as an individual. Choosing starts the journey and records a "start" audit event.</li>
+      <li>Only organisation accounts can use the service:
+        <ul>
+          <li><strong>agent</strong> accounts go to a "cannot register" page;</li>
+          <li><strong>individual</strong> accounts go to "you need an organisation account";</li>
+          <li><strong>assistant</strong> users without a PSP enrolment go to a "no access" page.</li>
+        </ul>
+      </li>
+      <li>Registration pages refuse users who already hold the PSP enrolment and send them to their PSP dashboard. Post-registration pages (view and amend details, deregister) require that enrolment and send everyone else to "you need to register".</li>
+      <li>Users who hold <strong>both</strong> the administrator and the practitioner enrolments must first choose which role they are acting in. If they last chose "administrator", they are sent to a "cannot access as administrator" page.</li>
+      <li>For an enrolled practitioner, the service checks on every guarded request whether HMRC has flagged the practitioner as <strong>deceased</strong>. If so, the user is sent to a "you must contact HMRC" page.</li>
+      <li>Only <strong>UK</strong> organisations and <strong>UK-resident</strong> individuals can complete registration online. Non-UK answers lead to a stop page. An individual whose looked-up address is outside the EU/EEA also gets a stop page.</li>
+    </ul>
+  </details>
+  <details id="frontend-2-registration-uk-company-or-partnership" open="open">
+    <summary>2. Registration – UK company or partnership</summary>
+    <ul>
+      <li>The user picks the business type (limited company, unlimited company, business partnership, limited partnership, LLP) and enters the 10-digit UTR and the registered name.</li>
+      <li>The service matches the organisation against HMRC records using the UTR, name and organisation type, and shows the matched name and registered address for confirmation.
+        <ul>
+          <li><strong>No match</strong> leads to a "business details not found" page.</li>
+          <li>If the user says the name or address is wrong, they are told to update Companies House or HMRC first.</li>
+        </ul>
+      </li>
+      <li>The contact address is either the registered address or a different one, found by UK postcode lookup or entered manually. Contact email and phone are captured, followed by a check-your-answers page and a declaration.</li>
+    </ul>
+  </details>
+  <details id="frontend-3-registration-uk-individual" open="open">
+    <summary>3. Registration – UK individual</summary>
+    <ul>
+      <li>Requires identity verification at confidence level 250 from the "is this you?" step onwards. The opening pages ("what you will need", "are you UK resident") and the address-results page do not enforce it.</li>
+      <li>The individual is matched against HMRC records using the NINO from their authenticated identity, and asked "is this you?" with the name and address on record.
+        <ul>
+          <li>Answering "no" leads to a "tell HMRC about your changes" page.</li>
+        </ul>
+      </li>
+      <li>Contact address, email and phone are captured as in the organisation journey.</li>
+    </ul>
+  </details>
+  <details id="frontend-4-subscription-and-enrolment-declaration" open="open">
+    <summary>4. Subscription and enrolment (declaration)</summary>
+    <ul>
+      <li>On declaration, the service submits the whole set of journey answers to the back end as a <strong>PSP subscription</strong> and receives a new <strong>PSP ID</strong>.</li>
+      <li>It then enrols the user's group for the PSP service. The enrolment uses the PSP ID plus one known fact (NINO, Corporation Tax UTR, Self Assessment UTR, or country code for non-UK registrants) and is retried with back-off on upstream errors.</li>
+      <li>A confirmation email is sent. Its delivery-status callback is directed to the back end, carrying the email address and PSP ID encrypted.</li>
+      <li>Failure outcomes:
+        <ul>
+          <li>an upstream 5xx leads to "your action was not processed";</li>
+          <li>an "already an active PSP" rejection leads to "cannot register as practitioner";</li>
+          <li><strong>any other failure leads to the session-expired page</strong>.</li>
+        </ul>
+      </li>
+    </ul>
+  </details>
+  <details id="frontend-5-view-and-amend-details" open="open">
+    <summary>5. View and amend details</summary>
+    <ul>
+      <li>An enrolled PSP can view their registered details (PSP ID, UTR where relevant, name, contact address, email, phone). These are loaded from the back end on first visit, and a snapshot of the originals is kept.</li>
+      <li>Contact address, email and phone can be changed. Name can be changed only for non-UK registrants.</li>
+      <li>A declaration is offered only when an amendment actually differs from the snapshot. Submitting it sends an <strong>amendment</strong> subscription, an extended audit event with the before/after differences, and a confirmation email.</li>
+    </ul>
+  </details>
+  <details id="frontend-6-deregistration-stop-being-a-psp" open="open">
+    <summary>6. Deregistration (stop being a PSP)</summary>
+    <ul>
+      <li>First the service checks with the back end whether the practitioner may deregister. A practitioner still authorised on schemes is sent to a "deauthorise from schemes first" page. A 404 from that check counts as "may deregister".</li>
+      <li>After confirmation, the user enters a deregistration date. It cannot be in the future or before the PSP's original application date.</li>
+      <li>The service then deregisters with the back end (reason code 1), records a deregistration audit, removes the group's PSP enrolment (retried with back-off) and sends a confirmation email, which is also audited.</li>
+    </ul>
+  </details>
+  <details id="frontend-7-journey-state-and-session" open="open">
+    <summary>7. Journey state and session</summary>
+    <ul>
+      <li>Answers are stored after every page in the back end's journey cache. The cache is cleared on confirmation pages and on sign-out.</li>
+      <li>Sign-out also clears the administrator service's session-data cache (role choice), then redirects to the feedback/sign-out page.</li>
+      <li>A keep-alive endpoint and a language switch are provided. English is the only configured language.</li>
+    </ul>
+  </details>
+  <h2 id="frontend-cross-cutting-concerns">Cross-cutting Concerns</h2>
+  <table>
+    <thead><tr><th>Concern</th><th>Description</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Authentication</strong></td><td>Government Gateway via the platform auth service. Credential role must be User or Assistant. Affinity group decides eligibility. The no-session redirect goes to login, with a return to the service entry.</td></tr>
+      <tr><td><strong>Authorisation</strong></td><td>Five guard flavours combine three rules: identity verification at L250 (on/off), PSP enrolment (required, forbidden, or no rule), and the administrator-or-practitioner role choice for dual-enrolled users. The deceased flag is checked on every guarded request by enrolled users.</td></tr>
+      <tr><td><strong>Identity verification</strong></td><td>Insufficient confidence redirects to the IV uplift journey, with completion and failure return URLs restricted to relative URLs.</td></tr>
+      <tr><td><strong>Auditing</strong></td><td>Start of journey, enrolment success/failure, amendment (extended, with differences), deregistration, de-enrolment, deregistration email.</td></tr>
+      <tr><td><strong>Validation</strong></td><td>Server-side form validation with GOV.UK error summaries: UK postcode, 10-digit UTR, address-line character set and length, email, phone, date range. Names are only length-checked.</td></tr>
+      <tr><td><strong>Data protection</strong></td><td>No local persistence. The email callback URL carries the PSP ID and email encrypted with the platform query-parameter crypto. Journey data lives in the back-end cache.</td></tr>
+      <tr><td><strong>Feature toggles</strong></td><td>No business toggles. <code>email.force</code> is passed through to the email service. <code>play-frontend-hmrc.forceServiceNavigation</code> and <code>useRebrand</code> affect layout only.</td></tr>
+    </tbody>
+  </table>
+  <h2 id="frontend-dependencies-generic">Dependencies (generic)</h2>
+  <table>
+    <thead><tr><th>Kind</th><th>Role</th></tr></thead>
+    <tbody>
+      <tr><td>Pension practitioner back end</td><td>Journey-answer cache; registration (with and without ID); PSP subscription and amendment; subscription details; minimal details (name, email, deceased and RLS flags); can-deregister; deregister; email-status callback receiver</td></tr>
+      <tr><td>Pension administrator back end</td><td>Session-data cache holding the dual-enrolment role choice</td></tr>
+      <tr><td>Platform auth</td><td>Identity, enrolments, confidence level, NINO, group identifier</td></tr>
+      <tr><td>Tax enrolments</td><td>Allocate and remove the PSP enrolment for the user's group</td></tr>
+      <tr><td>Address lookup</td><td>UK postcode-to-address search</td></tr>
+      <tr><td>Email</td><td>Transactional emails with a delivery-status callback</td></tr>
+      <tr><td>Audit (platform)</td><td>Explicit audit events</td></tr>
+      <tr><td>Identity verification frontend</td><td>Confidence uplift for individuals</td></tr>
+      <tr><td>Manage Pension Schemes frontend</td><td>Dashboards, role chooser, "you need to register" and "contact HMRC" pages</td></tr>
+    </tbody>
+  </table>
+  <h2 id="frontend-in-one-sentence">In One Sentence</h2>
+  <p>A GOV.UK web journey that lets UK organisations and individuals register as Pension Scheme Practitioners, keep their contact details up to date and deregister, with all records held by the pension-practitioner back end and the enrolment managed through tax-enrolments.</p>
+  <h1 id="backend">Backend: pension-practitioner</h1>
+  <h2 id="backend-purpose">Purpose</h2>
+  <p>Pension Practitioner is the backend for the <strong>Pension Scheme Practitioner (PSP)</strong> part of Manage Pension Schemes (PODS). A pension scheme practitioner is a person or organisation that a Pension Scheme Administrator (PSA) authorises to look after a registered pension scheme on the administrator's behalf. The service lets a would-be practitioner register with HMRC's tax platform and subscribe as a practitioner. It also lets an existing practitioner view and amend their details, leave individual schemes, or deregister completely. Administrators use it to authorise practitioners on their schemes and to remove them.</p>
+  <p>The service has no UI. Its caller is <code>pension-practitioner-frontend</code>, which runs the user journeys. The HMRC email service also calls it back with delivery-status events for emails the frontend sends. The service mostly validates the caller's identity, reshapes data and relays it to HMRC's back-office systems (the registration API and the pensions API behind the Integration Framework). It also checks scheme membership with the <code>pensions-scheme</code> service. It keeps two short-lived stores of its own: one for frontend journey answers and one for cached practitioner profile details.</p>
+  <h2 id="backend-main-capabilities">Main Capabilities</h2>
+  <details id="backend-1-registration-with-the-tax-platform-pre-subscription" open="open">
+    <summary>1. Registration with the tax platform (pre-subscription)</summary>
+    <ul>
+      <li><strong>UK individual</strong>: registers by National Insurance number. No name match is requested. The response returns the platform identifiers (SAFE ID and SAP number), name and address.</li>
+      <li><strong>UK organisation</strong>: registers by Unique Taxpayer Reference, with a <strong>name match</strong> against the organisation name and type (company, LLP, partnership, unincorporated body, not specified). Characters outside a small safe set are removed from the name before it is sent.</li>
+      <li><strong>Non-UK individual or organisation</strong>: registers by name and address with no UK identifier. A fresh acknowledgement reference is generated for each request.</li>
+      <li>Every attempt is audited with the outcome status, whether a match was found, whether the address is in the UK, and the request and response.</li>
+    </ul>
+  </details>
+  <details id="backend-2-journey-answers-cache" open="open">
+    <summary>2. Journey answers cache</summary>
+    <ul>
+      <li>Keeps each signed-in user's in-progress answers as one opaque JSON document, keyed by their platform account. The service doesn't inspect the content.</li>
+      <li>Supports save (overwrite), read and delete. Entries expire about a week after the last save (at the start of the UTC day).</li>
+      <li>Encrypts the content at rest when an encryption key is configured.</li>
+    </ul>
+  </details>
+  <details id="backend-3-practitioner-subscription-and-amendment" open="open">
+    <summary>3. Practitioner subscription and amendment</summary>
+    <ul>
+      <li>Turns the frontend's answers into the back-office subscription format. It supports two modes:
+        <ul>
+          <li><strong>Creation</strong>: an individual or an organisation, UK or non-UK. A practitioner who already holds a PSP ID can state it.</li>
+          <li><strong>Variation</strong>: an amendment of an existing practitioner. Name changes and address changes are flagged.</li>
+        </ul>
+      </li>
+      <li>Always adds the regime code and a declaration flag set to true.</li>
+      <li>Treats a "practitioner already active" rejection from the back office as a non-error, but passes it to the caller as is.</li>
+      <li>Audits each submission, with the request and response, and with the PSP-ID acronyms written out in full in the audit detail.</li>
+    </ul>
+  </details>
+  <details id="backend-4-viewing-own-details" open="open">
+    <summary>4. Viewing own details</summary>
+    <ul>
+      <li>Returns the signed-in practitioner's subscription details, reshaped back into the frontend's answer format. The frontend uses this to show and amend the details.</li>
+      <li>Returns <strong>minimal details</strong> for the signed-in practitioner: email, organisation or individual name, and the suspended, RLS and deceased flags. These come from a 1-hour cache, which is refreshed from the back office on a miss. Every back-office fetch is audited.</li>
+    </ul>
+  </details>
+  <details id="backend-5-deregistration" open="open">
+    <summary>5. Deregistration</summary>
+    <ul>
+      <li><strong>Eligibility check</strong>: a practitioner can deregister only when no scheme they are linked to has status "Open". The service asks <code>pensions-scheme</code> for the caller's scheme list and works out the answer itself.</li>
+      <li><strong>Deregister</strong>: forwards the deregistration request (date and reason) for the signed-in practitioner's own PSP ID.</li>
+    </ul>
+  </details>
+  <details id="backend-6-scheme-association-authorisation-of-practitioners" open="open">
+    <summary>6. Scheme association (authorisation of practitioners)</summary>
+    <ul>
+      <li><strong>Administrator authorises a practitioner</strong> on a scheme. The caller must hold the administrator enrolment and be associated with the scheme (checked with <code>pensions-scheme</code>). The request is forwarded to the back office as received.</li>
+      <li><strong>Administrator removes a practitioner</strong> from a scheme. The same checks apply, and the request must also say it was initiated by the calling administrator.</li>
+      <li><strong>Practitioner removes themself</strong> from a scheme. The caller must be a practitioner who is associated with the scheme, and both the "ceasing" and "initiated by" identifiers in the request must be their own PSP ID.</li>
+    </ul>
+  </details>
+  <details id="backend-7-email-delivery-notifications" open="open">
+    <summary>7. Email delivery notifications</summary>
+    <ul>
+      <li>Receives delivery-status callbacks for practitioner emails: subscription, amendment and deregistration. The practitioner ID and the email address travel encrypted in the callback URL.</li>
+      <li>Decrypts both values and validates them. It then writes an audit event for each event of type sent, delivered, permanent bounce or complained. "Opened" events are ignored.</li>
+    </ul>
+  </details>
+  <h2 id="backend-cross-cutting-concerns">Cross-cutting Concerns</h2>
+  <table>
+    <thead><tr><th>Concern</th><th>Description</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Authentication and authorisation</strong></td><td>Every endpoint except the email callback and the health check needs a signed-in platform session.
+        <ul>
+          <li>Registration, journey cache and subscription accept any signed-in user and identify them by their account's external ID.</li>
+          <li>Practitioner self-service needs the PSP enrolment, and the PSP ID is taken from it.</li>
+          <li>Authorising or removing a practitioner needs the PSA enrolment.</li>
+          <li>Scheme-level operations also check that the caller is associated with the scheme.</li>
+        </ul>
+      </td></tr>
+      <tr><td><strong>Auditing</strong></td><td>There are explicit audit events for registration, subscription, minimal-details retrieval and email delivery events. The platform's standard request auditing also applies.</td></tr>
+      <tr><td><strong>Validation and transformation</strong></td><td>Validation is mostly structural (required fields and types). Formats are left to the back office. Two-way JSON transformations map between the frontend's answer model and the back-office subscription model. Organisation names are sanitised before name matching.</td></tr>
+      <tr><td><strong>Data protection</strong></td><td>Both caches are encrypted at rest when a key is configured, with the record key as associated data. Email-callback identifiers are encrypted in the URL. Values from schema-validation logs are depersonalised.</td></tr>
+      <tr><td><strong>Feature toggles</strong></td><td>None.</td></tr>
+    </tbody>
+  </table>
+  <h2 id="backend-dependencies-generic">Dependencies (generic)</h2>
+  <table>
+    <thead><tr><th>Kind</th><th>Role</th></tr></thead>
+    <tbody>
+      <tr><td>Platform authentication service</td><td>Verifies the session, enrolments (PSA and PSP) and the user's external ID</td></tr>
+      <tr><td>Tax-platform registration API (legacy back-office gateway)</td><td>Registers individuals and organisations, with or without a UK identifier</td></tr>
+      <tr><td>Pensions back-office API (via the Integration Framework)</td><td>Subscription, amendment, details, deregistration, scheme association and cessation, and minimal details</td></tr>
+      <tr><td>Pensions scheme service</td><td>Checks scheme association and lists the caller's schemes</td></tr>
+      <tr><td>Document database</td><td>Journey-answer cache and minimal-details cache, both with TTL</td></tr>
+      <tr><td>Audit platform</td><td>Business audit events</td></tr>
+      <tr><td>HMRC email service (inbound)</td><td>Delivery-status callbacks</td></tr>
+    </tbody>
+  </table>
+  <h2 id="backend-in-one-sentence">In One Sentence</h2>
+  <p>Pension Practitioner is the backend that lets people and organisations register and subscribe as pension scheme practitioners, manage and close their practitioner account, and be authorised on, or removed from, pension schemes, by relaying checked requests to HMRC's pensions back office.</p>
+</article>
